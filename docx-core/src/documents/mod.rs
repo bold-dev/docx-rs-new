@@ -1,5 +1,7 @@
 use std::{collections::HashMap, str::FromStr};
 
+use crate::reader::ReaderError;
+
 mod bookmark_id;
 mod build_xml;
 mod comments;
@@ -832,47 +834,35 @@ impl Docx {
 
     // Traverse and clone comments from document and add to comments node.
     // reader only
-    pub(crate) fn store_comments(&mut self, comments: &[Comment]) {
+    pub(crate) fn store_comments(
+        &mut self,
+        comments: &[Comment],
+        poll: &mut dyn FnMut() -> Result<(), ReaderError>,
+    ) -> Result<(), ReaderError> {
         for child in &mut self.document.children {
             match child {
                 DocumentChild::Paragraph(paragraph) => {
                     for child in &mut paragraph.children {
                         if let ParagraphChild::CommentStart(ref mut c) = child {
-                            let comment_id = c.get_id();
-                            if let Some(comment) = comments.iter().find(|c| c.id() == comment_id) {
-                                let comment = comment.clone();
-                                c.as_mut().comment(comment);
-                            }
+                            attach_comment(c, comments, poll)?;
                         }
                         if let ParagraphChild::Insert(ref mut insert) = child {
                             for child in &mut insert.children {
                                 if let InsertChild::CommentStart(ref mut c) = child {
-                                    let comment_id = c.get_id();
-                                    if let Some(comment) =
-                                        comments.iter().find(|c| c.id() == comment_id)
-                                    {
-                                        let comment = comment.clone();
-                                        c.as_mut().comment(comment);
-                                    }
+                                    attach_comment(c, comments, poll)?;
                                 }
                             }
                         }
                         if let ParagraphChild::Delete(ref mut delete) = child {
                             for child in &mut delete.children {
                                 if let DeleteChild::CommentStart(ref mut c) = child {
-                                    let comment_id = c.get_id();
-                                    if let Some(comment) =
-                                        comments.iter().find(|c| c.id() == comment_id)
-                                    {
-                                        let comment = comment.clone();
-                                        c.as_mut().comment(comment);
-                                    }
+                                    attach_comment(c, comments, poll)?;
                                 }
                             }
                         }
                     }
                 }
-                DocumentChild::Table(table) => store_comments_in_table(table, comments),
+                DocumentChild::Table(table) => store_comments_in_table(table, comments, poll)?,
                 _ => {}
             }
         }
@@ -880,6 +870,7 @@ impl Docx {
         if !comments.is_empty() {
             self.document_rels.has_comments = true;
         }
+        Ok(())
     }
 
     // Traverse and collect images from document.
@@ -1316,77 +1307,86 @@ fn collect_dependencies_in_table(
     }
 }
 
-fn store_comments_in_paragraph(paragraph: &mut Paragraph, comments: &[Comment]) {
+fn attach_comment(
+    start: &mut CommentRangeStart,
+    comments: &[Comment],
+    poll: &mut dyn FnMut() -> Result<(), ReaderError>,
+) -> Result<(), ReaderError> {
+    if let Some(comment) = comments.iter().find(|c| c.id() == start.get_id()) {
+        poll()?;
+        start.comment(comment.clone());
+    }
+    Ok(())
+}
+
+fn store_comments_in_paragraph(
+    paragraph: &mut Paragraph,
+    comments: &[Comment],
+    poll: &mut dyn FnMut() -> Result<(), ReaderError>,
+) -> Result<(), ReaderError> {
     for child in &mut paragraph.children {
         if let ParagraphChild::CommentStart(ref mut c) = child {
-            let comment_id = c.get_id();
-            if let Some(comment) = comments.iter().find(|c| c.id() == comment_id) {
-                let comment = comment.clone();
-                c.as_mut().comment(comment);
-            }
+            attach_comment(c, comments, poll)?;
         }
         if let ParagraphChild::Insert(ref mut insert) = child {
             for child in &mut insert.children {
                 if let InsertChild::CommentStart(ref mut c) = child {
-                    let comment_id = c.get_id();
-                    if let Some(comment) = comments.iter().find(|c| c.id() == comment_id) {
-                        let comment = comment.clone();
-                        c.as_mut().comment(comment);
-                    }
+                    attach_comment(c, comments, poll)?;
                 }
             }
         }
         if let ParagraphChild::Delete(ref mut delete) = child {
             for child in &mut delete.children {
                 if let DeleteChild::CommentStart(ref mut c) = child {
-                    let comment_id = c.get_id();
-                    if let Some(comment) = comments.iter().find(|c| c.id() == comment_id) {
-                        let comment = comment.clone();
-                        c.as_mut().comment(comment);
-                    }
+                    attach_comment(c, comments, poll)?;
                 }
             }
         }
     }
+    Ok(())
 }
 
-fn store_comments_in_table(table: &mut Table, comments: &[Comment]) {
+fn store_comments_in_table(
+    table: &mut Table,
+    comments: &[Comment],
+    poll: &mut dyn FnMut() -> Result<(), ReaderError>,
+) -> Result<(), ReaderError> {
     for TableChild::TableRow(row) in &mut table.rows {
         for TableRowChild::TableCell(cell) in &mut row.cells {
             for content in &mut cell.children {
                 match content {
                     TableCellContent::Paragraph(paragraph) => {
-                        store_comments_in_paragraph(paragraph, comments)
+                        store_comments_in_paragraph(paragraph, comments, poll)?;
                     }
                     TableCellContent::Table(ref mut table) => {
-                        store_comments_in_table(table, comments);
+                        store_comments_in_table(table, comments, poll)?;
                     }
                     TableCellContent::StructuredDataTag(ref mut tag) => {
                         for child in &mut tag.children {
                             if let StructuredDataTagChild::Paragraph(paragraph) = child {
-                                store_comments_in_paragraph(paragraph, comments);
+                                store_comments_in_paragraph(paragraph, comments, poll)?;
                             }
                             if let StructuredDataTagChild::Table(table) = child {
-                                store_comments_in_table(table, comments);
+                                store_comments_in_table(table, comments, poll)?;
                             }
                         }
                     }
                     TableCellContent::TableOfContents(ref mut t) => {
                         for child in &mut t.before_contents {
                             if let TocContent::Paragraph(paragraph) = child {
-                                store_comments_in_paragraph(paragraph, comments);
+                                store_comments_in_paragraph(paragraph, comments, poll)?;
                             }
                             if let TocContent::Table(table) = child {
-                                store_comments_in_table(table, comments);
+                                store_comments_in_table(table, comments, poll)?;
                             }
                         }
 
                         for child in &mut t.after_contents {
                             if let TocContent::Paragraph(paragraph) = child {
-                                store_comments_in_paragraph(paragraph, comments);
+                                store_comments_in_paragraph(paragraph, comments, poll)?;
                             }
                             if let TocContent::Table(table) = child {
-                                store_comments_in_table(table, comments);
+                                store_comments_in_table(table, comments, poll)?;
                             }
                         }
                     }
@@ -1394,6 +1394,7 @@ fn store_comments_in_table(table: &mut Table, comments: &[Comment]) {
             }
         }
     }
+    Ok(())
 }
 
 fn push_comment_and_comment_extended(

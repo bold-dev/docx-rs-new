@@ -7,6 +7,7 @@ use header_or_footer_rels::rels::find_rels_filename;
 
 use self::rels::read_rels_xml;
 
+use super::check::Checker;
 use super::errors::*;
 use super::*;
 
@@ -25,9 +26,10 @@ impl ReadHeaderOrFooterRels {
     }
 }
 
-pub fn read_header_or_footer_rels(
+pub(crate) fn read_header_or_footer_rels(
     archive: &mut zip::read::ZipArchive<Cursor<&[u8]>>,
     header_or_footer_path: impl AsRef<Path>,
+    checker: &Checker,
 ) -> Result<ReadHeaderOrFooterRels, ReaderError> {
     let dir = &header_or_footer_path
         .as_ref()
@@ -37,7 +39,7 @@ pub fn read_header_or_footer_rels(
     let p = p
         .to_str()
         .ok_or(ReaderError::HeaderOrFooterRelsNotFoundError)?;
-    let data = read_zip(archive, p)?;
-    let rels = read_rels_xml(&data[..], dir)?;
+    let data = checker.read_part(archive, p)?;
+    let rels = read_rels_xml(checker.reader(&data[..]), dir)?;
     Ok(ReadHeaderOrFooterRels { rels })
 }

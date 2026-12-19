@@ -22,6 +22,10 @@ pub enum ReaderError {
     DocumentNumberingsNotFoundError,
     #[error("Failed to find header or footer rels.")]
     HeaderOrFooterRelsNotFoundError,
+    #[error("A zip part is larger than its declared size, or its size cannot be allocated.")]
+    PartSizeError,
+    #[error("The read was stopped by the caller's check.")]
+    Aborted(#[source] super::check::CheckError),
     #[error("Unknown error")]
     Unknown,
 }

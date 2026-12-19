@@ -6,6 +6,7 @@ use std::path::*;
 use document_rels::rels::find_rels_filename;
 use document_rels::rels::read_rels_xml;
 
+use super::check::Checker;
 use super::errors::*;
 use super::*;
 
@@ -28,13 +29,21 @@ pub fn read_document_rels(
     archive: &mut zip::read::ZipArchive<Cursor<&[u8]>>,
     main_path: impl AsRef<Path>,
 ) -> Result<ReadDocumentRels, ReaderError> {
+    read_document_rels_checked(archive, main_path, &Checker::none())
+}
+
+pub(crate) fn read_document_rels_checked(
+    archive: &mut zip::read::ZipArchive<Cursor<&[u8]>>,
+    main_path: impl AsRef<Path>,
+    checker: &Checker,
+) -> Result<ReadDocumentRels, ReaderError> {
     let dir = &main_path
         .as_ref()
         .parent()
         .ok_or(ReaderError::DocumentRelsNotFoundError)?;
     let p = find_rels_filename(&main_path)?;
     let p = p.to_str().ok_or(ReaderError::DocumentRelsNotFoundError)?;
-    let data = read_zip(archive, p)?;
-    let rels = read_rels_xml(&data[..], dir)?;
+    let data = checker.read_part(archive, p)?;
+    let rels = read_rels_xml(checker.reader(&data[..]), dir)?;
     Ok(ReadDocumentRels { rels })
 }

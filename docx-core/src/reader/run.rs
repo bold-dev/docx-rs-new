@@ -65,7 +65,7 @@ impl ElementReader for Run {
                         Some("w") => {
                             let e = XMLElement::from_str(&name.local_name).unwrap();
 
-                            ignore::ignore_element(e.clone(), XMLElement::RunPropertyChange, r);
+                            ignore::ignore_element(e.clone(), XMLElement::RunPropertyChange, r)?;
 
                             match e {
                                 XMLElement::Tab => {

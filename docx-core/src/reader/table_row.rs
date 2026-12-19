@@ -28,7 +28,7 @@ impl ElementReader for TableRow {
                 }) => {
                     let e = XMLElement::from_str(&name.local_name).unwrap();
 
-                    ignore::ignore_element(e.clone(), XMLElement::TableRowPropertyChange, r);
+                    ignore::ignore_element(e.clone(), XMLElement::TableRowPropertyChange, r)?;
 
                     match e {
                         XMLElement::TableCell => {

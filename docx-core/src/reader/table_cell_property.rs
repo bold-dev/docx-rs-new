@@ -17,7 +17,7 @@ impl ElementReader for TableCellProperty {
                     attributes, name, ..
                 }) => {
                     let e = XMLElement::from_str(&name.local_name).unwrap();
-                    ignore::ignore_element(e.clone(), XMLElement::TableCellPropertyChange, r);
+                    ignore::ignore_element(e.clone(), XMLElement::TableCellPropertyChange, r)?;
 
                     match e {
                         XMLElement::TableCellWidth => {
